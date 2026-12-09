@@ -8,7 +8,7 @@ This document describes the GitHub Actions workflows and their test execution st
 - **Triggers**: Push to main, Pull Requests to main, Daily cron schedule
 - **Jobs**:
   - `lint`: Code formatting, linting, and type checking
-  - `security`: Security scanning with bandit and safety
+  - `security`: Security scanning with bandit and pip-audit
   - `unit-test`: Unit tests on multiple OS/Python versions (all branches)
   - `integration-test`: Integration tests **only on main branch**
   - `build`: Package building and validation
@@ -132,7 +132,7 @@ tests/
 ### Security Scanning
 ```yaml
 - Bandit: Security issue detection
-- Safety: Dependency vulnerability scanning
+- pip-audit: Vulnerability scanning of the SDK's runtime dependencies
 ```
 
 ### Test Matrix
@@ -207,7 +207,9 @@ mypy noveum_api_client/
 ### Security Scans
 ```bash
 bandit -r noveum_api_client/
-safety check
+python -m venv /tmp/runtime && /tmp/runtime/bin/pip install .
+/tmp/runtime/bin/pip freeze --exclude noveum-sdk > runtime-requirements.txt
+pip-audit --strict -r runtime-requirements.txt
 ```
 
 ### Build Package
