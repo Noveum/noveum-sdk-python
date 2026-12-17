@@ -71,9 +71,9 @@ jobs:
         run: |
           bandit -r noveum_api_client/ -f json -o bandit-report.json
 
-      - name: Run safety check
+      - name: Audit runtime dependencies with pip-audit
         run: |
-          safety check --json > safety-report.json
+          pip-audit --strict --progress-spinner off .
 
   # Run unit tests on PRs and pushes - faster feedback, no API costs
   unit-test:
