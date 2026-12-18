@@ -8,7 +8,7 @@ This document describes the GitHub Actions workflows and their test execution st
 - **Triggers**: Push to main, Pull Requests to main, Daily cron schedule
 - **Jobs**:
   - `lint`: Code formatting, linting, and type checking
-  - `security`: Security scanning with bandit and safety
+  - `security`: Security scanning with bandit and pip-audit
   - `unit-test`: Unit tests on multiple OS/Python versions (all branches)
   - `integration-test`: Integration tests **only on main branch**
   - `build`: Package building and validation
@@ -132,7 +132,7 @@ tests/
 ### Security Scanning
 ```yaml
 - Bandit: Security issue detection
-- Safety: Dependency vulnerability scanning
+- pip-audit: Vulnerability scanning of the SDK's runtime dependencies
 ```
 
 ### Test Matrix
@@ -182,6 +182,10 @@ The release workflow uses PyPI's Trusted Publishing (OIDC) for secure, token-les
 - `NOVEUM_API_KEY` - For integration tests
 - No PyPI token needed (using Trusted Publishing)
 
+## Required GitHub repository variable
+
+Set `NOVEUM_ORG_SLUG` to the workspace slug that owns `NOVEUM_API_KEY`. CI and release integration tests send this slug on project and ETL requests.
+
 ## Running Workflows Locally
 
 ### Unit Tests
@@ -207,7 +211,7 @@ mypy noveum_api_client/
 ### Security Scans
 ```bash
 bandit -r noveum_api_client/
-safety check
+pip-audit --strict .
 ```
 
 ### Build Package

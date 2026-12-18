@@ -39,6 +39,7 @@ jobs:
         pytest tests/integration/ -v
       env:
         NOVEUM_API_KEY: ${{ secrets.NOVEUM_API_KEY }}
+        NOVEUM_ORG_SLUG: ${{ vars.NOVEUM_ORG_SLUG }}
 
   build:
     needs: test

@@ -31,6 +31,7 @@ Usage:
     pytest test_datasets.py -v --tb=short
 """
 
+import json
 import uuid
 from datetime import datetime
 from typing import Any
@@ -392,6 +393,7 @@ class TestDatasetsE2EFlow:
         self,
         low_level_client: Client,
         dataset_context: dict[str, Any],
+        sample_dataset_items: list[dict[str, Any]],
     ) -> None:
         """Test listing items in a dataset with full response validation."""
         if not dataset_context.get("dataset_slug"):
@@ -439,8 +441,10 @@ class TestDatasetsE2EFlow:
                     assert content is not None, "item.content should not be None"
 
                 metadata = get_field(first_item, "metadata")
-                if metadata is not None:
-                    assert isinstance(metadata, dict), "item.metadata should be a dict"
+                if isinstance(metadata, str):
+                    metadata = json.loads(metadata)
+                expected = {item["item_id"]: item["metadata"] for item in sample_dataset_items}
+                assert metadata == expected[item_id], "item metadata did not round-trip"
 
                 created_at = get_field(first_item, "created_at")
                 if created_at:

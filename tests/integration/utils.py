@@ -10,7 +10,22 @@ import json
 from collections.abc import Iterable
 from typing import Any
 
+import httpx
 import pytest
+
+from noveum_api_client import Client
+
+
+def associate_dataset(client: Client, project_id: str, dataset_id: str, org_slug: str) -> httpx.Response:
+    # The generated association endpoint does not yet accept a request body.
+    response = client.get_httpx_client().post(
+        f"/api/v1/projects/{project_id}/datasets/associate",
+        params={"organizationSlug": org_slug},
+        json={"datasetId": dataset_id},
+    )
+    assert response.status_code == 200, f"Associate dataset failed: {response.status_code}"
+    assert dataset_id in response.json()["project"]["associatedDatasetIds"]
+    return response
 
 
 def parse_response(response: Any) -> Any:

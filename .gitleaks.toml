@@ -1,0 +1,30 @@
+title = "noveum-sdk-python"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "noveum-api-key"
+description = "Noveum platform API key"
+regex = '''(?:^|[^A-Za-z0-9_])(nv_[A-Za-z0-9_-]{32,})(?:[^A-Za-z0-9_-]|$)'''
+secretGroup = 1
+entropy = 3.5
+keywords = ["nv_"]
+
+[[allowlists]]
+description = "Placeholders and variable references in docs, examples and templates"
+regexTarget = "secret"
+regexes = [
+  '''^"?\$\{?[A-Za-z_][A-Za-z0-9_]*\}?:?"?$''',
+  '''^[A-Z]+(_[A-Z0-9]+)+$''',
+  '''(?i)^(your|my|example|sample|test|fake|dummy|placeholder|invalid)[_-]''',
+  '''(?i)^nv_(your|example|sample|test|fake|dummy|placeholder|invalid|secret)[_-]''',
+]
+
+[[rules]]
+id = "generic-api-key"
+[[rules.allowlists]]
+description = "Synthetic fixtures in tests; provider-specific and Noveum key rules still apply there"
+paths = [
+  '''(^|/)tests?/''',
+]

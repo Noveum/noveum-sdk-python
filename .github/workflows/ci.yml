@@ -71,9 +71,9 @@ jobs:
         run: |
           bandit -r noveum_api_client/ -f json -o bandit-report.json
 
-      - name: Run safety check
+      - name: Audit runtime dependencies with pip-audit
         run: |
-          safety check --json > safety-report.json
+          pip-audit --strict --progress-spinner off .
 
   # Run unit tests on PRs and pushes - faster feedback, no API costs
   unit-test:
@@ -123,7 +123,7 @@ jobs:
   integration-test:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    needs: [lint, security, unit-test]
+    needs: [lint, unit-test]
     steps:
       - uses: actions/checkout@v4
 
@@ -144,6 +144,7 @@ jobs:
         env:
           INTEGRATION_TESTS: "true"
           NOVEUM_API_KEY: ${{ secrets.NOVEUM_API_KEY }}
+          NOVEUM_ORG_SLUG: ${{ vars.NOVEUM_ORG_SLUG }}
 
       - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@v6
