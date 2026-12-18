@@ -182,6 +182,10 @@ The release workflow uses PyPI's Trusted Publishing (OIDC) for secure, token-les
 - `NOVEUM_API_KEY` - For integration tests
 - No PyPI token needed (using Trusted Publishing)
 
+## Required GitHub repository variable
+
+Set `NOVEUM_ORG_SLUG` to the workspace slug that owns `NOVEUM_API_KEY`. CI and release integration tests send this slug on project and ETL requests.
+
 ## Running Workflows Locally
 
 ### Unit Tests
