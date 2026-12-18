@@ -36,7 +36,6 @@ from constants import (
     SKIP_NO_DATASET_TO_DELETE,
     SKIP_NO_PROJECT_ID,
     XFAIL_DATASET_DELETION_500,
-    XFAIL_PROJECT_ASSOCIATE_DATASET_500,
     XFAIL_PROJECT_DELETION_500,
     XFAIL_PROJECTS_403_ORG_CONTEXT,
     XFAIL_REMOVE_DATASET_500,
@@ -45,6 +44,7 @@ from utils import (
     assert_has_keys,
     assert_non_empty_string,
     assert_optional_string,
+    associate_dataset,
     ensure_dict,
     ensure_list,
     get_field,
@@ -454,8 +454,6 @@ class TestProjectsE2EFlow:
         project_context: dict[str, Any],
     ) -> None:
         """Test associating a dataset with the project with full response validation."""
-        # SKIP: POST /api/v1/projects/{id}/datasets/associate returns 500 (backend issue)
-        pytest.skip("POST /api/v1/projects/{id}/datasets/associate returns 500 (backend issue)")
         if not all(
             [
                 project_context.get("project_id"),
@@ -500,20 +498,8 @@ class TestProjectsE2EFlow:
                 if dataset_id:
                     project_context["dataset_id"] = dataset_id
 
-        response = low_level_client.get_httpx_client().request(
-            "post",
-            f"/api/v1/projects/{project_id}/datasets/associate",
-            params={
-                "organizationSlug": api_config["org_slug"],
-                "datasetSlug": dataset_slug,
-                "datasetId": dataset_id,
-            },
-        )
-
-        if response.status_code == 500:
-            pytest.xfail(XFAIL_PROJECT_ASSOCIATE_DATASET_500)
-
-        assert response.status_code in [200, 201, 204], f"Associate dataset failed: {response.status_code}"
+        assert dataset_id, f"dataset not found for slug: {dataset_slug}"
+        response = associate_dataset(low_level_client, project_id, dataset_id, api_config["org_slug"])
 
         # ===== VALIDATE RESPONSE BODY =====
         if response.status_code in [200, 201]:

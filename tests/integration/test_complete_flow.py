@@ -25,15 +25,14 @@ from typing import Any
 
 import pytest
 from constants import (
-    SKIP_CREATE_PROJECT_FAILED,
     SKIP_MISSING_SCORER_OR_ITEMS,
     SKIP_NO_TRACES_SENT,
     SKIP_TRACE_SENDING_FAILED,
-    XFAIL_PROJECT_ASSOCIATE_DATASET_500,
 )
 from utils import (
     assert_has_keys,
     assert_non_empty_string,
+    associate_dataset,
     ensure_list,
     get_field,
     parse_response,
@@ -51,6 +50,7 @@ from noveum_api_client.api.datasets import (
 )
 from noveum_api_client.api.projects import (
     delete_api_v1_projects_by_id,
+    delete_api_v1_projects_by_id_datasets_by_dataset_id,
     get_api_v1_projects_by_id,
     get_api_v1_projects_by_id_datasets_available,
     post_api_v1_projects,
@@ -113,6 +113,7 @@ class TestCompleteE2EFlow:
             "trace_ids": [],
             "item_ids": [],
             "scorer_id": None,
+            "created_scorer": False,
             # Test data
             "traces": [],
             "items": [],
@@ -380,41 +381,40 @@ class TestCompleteE2EFlow:
     # Step 7: Create Scorer
     # =========================================================================
 
-    def test_step_07_create_scorer(
+    def test_step_07_set_up_scorer(
         self,
         low_level_client: Client,
         flow_context: dict[str, Any],
     ) -> None:
-        """Step 7: Create a scorer for evaluation."""
+        """Step 7: Set up a scorer for the current workspace plan."""
         body = PostApiV1ScorersBody(
             name=flow_context["scorer_name"],
             description="E2E flow integration test scorer",
-            type_="custom",
-            tag="e2e-test",
+            type_="custom_scorer",
+            tag="custom",
             config={
-                "evaluation_type": "accuracy",
-                "flow_id": flow_context["run_id"],
+                "instruction": "Rate the accuracy of {agent_response} from 0 to 10.",
+                "threshold": 7,
+                "llmConfig": {},
             },
         )
-
-        response = post_api_v1_scorers.sync_detailed(
-            client=low_level_client,
-            body=body,
-        )
-
-        # Handle known backend 500 error for scorer creation
-        if response.status_code == 500:
-            pytest.xfail("Create scorer returned 500 (known backend issue)")
-
-        assert response.status_code in [200, 201], f"Create scorer failed: {response.status_code}"
-
-        response_data = parse_response(response)
-        if response_data and isinstance(response_data, dict):
-            scorer = response_data.get("data", response_data)
-            scorer_id = get_field(scorer, "id") or get_field(scorer, "scorer_id")
-            if scorer_id:
-                flow_context["scorer_id"] = scorer_id
-                assert_non_empty_string(scorer_id, "scorer.id")
+        response = post_api_v1_scorers.sync_detailed(client=low_level_client, body=body)
+        data = parse_response(response)
+        if response.status_code == 403:
+            assert data["error"]["code"] == "CUSTOM_SCORERS_NOT_IN_PLAN"
+            # A workspace without custom scorers can still store results against a built-in scorer.
+            response = get_api_v1_scorers_by_id.sync_detailed(
+                "accuracy_scorer", client=low_level_client, id_query="accuracy_scorer"
+            )
+            assert response.status_code == 200
+            data = parse_response(response)
+            assert data["id"] == "accuracy_scorer"
+        else:
+            assert response.status_code == 201, f"Create scorer failed: {response.status_code}"
+            assert data["name"] == flow_context["scorer_name"]
+            flow_context["created_scorer"] = True
+        assert_non_empty_string(data["id"], "scorer.id")
+        flow_context["scorer_id"] = data["id"]
 
     def test_step_08_add_scorer_results(
         self,
@@ -457,10 +457,8 @@ class TestCompleteE2EFlow:
 
         flow_context["results"] = results
         response_data = parse_response(response)
-        if response_data and isinstance(response_data, dict):
-            created_count = get_field(response_data, "created_count") or get_field(response_data, "count")
-            if created_count is not None:
-                assert created_count == len(results), "Created count mismatch"
+        assert response_data["created"] == len(results)
+        assert response_data["failed"] == 0
 
     def test_step_09_verify_results(
         self,
@@ -478,9 +476,10 @@ class TestCompleteE2EFlow:
 
         assert response.status_code == 200, f"Query results failed: {response.status_code}"
         response_data = parse_response(response)
-        if response_data and isinstance(response_data, dict):
-            results = response_data.get("results", response_data)
-            results = ensure_list(results, "results should be a list")
+        results = ensure_list(response_data["results"], "results should be a list")
+        assert {row["item_id"] for row in results if row["scorer_id"] == flow_context["scorer_id"]} == set(
+            flow_context["item_ids"]
+        )
 
     # =========================================================================
     # Step 10: Create Project and Associate Dataset
@@ -506,8 +505,7 @@ class TestCompleteE2EFlow:
             organization_slug=api_config["org_slug"],
         )
 
-        if response.status_code not in [200, 201, 409]:
-            pytest.skip(SKIP_CREATE_PROJECT_FAILED.format(status_code=response.status_code))
+        assert response.status_code in [200, 201], f"Create project failed: {response.status_code}"
 
         dataset_id = None
         available_response = get_api_v1_projects_by_id_datasets_available.sync_detailed(
@@ -535,22 +533,9 @@ class TestCompleteE2EFlow:
                 dataset = dataset_data.get("data", dataset_data) if isinstance(dataset_data, dict) else dataset_data
                 dataset_id = get_field(dataset, "id")
 
-        if dataset_id is None:
-            pytest.skip(f"dataset not found for slug: {flow_context['dataset_slug']}")
-
-        # Associate dataset (raw params until wrapper supports dataset slug)
-        http_response = low_level_client.get_httpx_client().request(
-            "post",
-            f"/api/v1/projects/{flow_context['project_id']}/datasets/associate",
-            params={
-                "organizationSlug": api_config["org_slug"],
-                "datasetSlug": flow_context["dataset_slug"],
-                "datasetId": dataset_id,
-            },
-        )
-        if http_response.status_code == 500:
-            pytest.xfail(XFAIL_PROJECT_ASSOCIATE_DATASET_500)
-        assert http_response.status_code in [200, 201, 204], f"Associate dataset failed: {http_response.status_code}"
+        assert dataset_id, f"dataset not found for slug: {flow_context['dataset_slug']}"
+        associate_dataset(low_level_client, flow_context["project_id"], dataset_id, api_config["org_slug"])
+        flow_context["dataset_id"] = dataset_id
 
     # =========================================================================
     # Step 11: Summary and Verification
@@ -620,14 +605,22 @@ class TestCompleteE2EFlow:
         """Step 12: Clean up all created resources."""
         cleanup_results = []
 
-        # Delete scorer
-        if flow_context.get("scorer_id"):
+        if flow_context.get("dataset_id"):
+            response = delete_api_v1_projects_by_id_datasets_by_dataset_id.sync_detailed(
+                client=low_level_client,
+                id=flow_context["project_id"],
+                dataset_id=flow_context["dataset_id"],
+                organization_slug=api_config["org_slug"],
+            )
+            cleanup_results.append(("Association", response.status_code in [200, 204]))
+
+        if flow_context["created_scorer"]:
             response = delete_api_v1_scorers_by_id.sync_detailed(
                 flow_context["scorer_id"],
                 client=low_level_client,
                 id_query=flow_context["scorer_id"],
             )
-            cleanup_results.append(("Scorer", response.status_code in [200, 204, 500]))
+            cleanup_results.append(("Scorer", response.status_code in [200, 204]))
 
         # Delete project
         response = delete_api_v1_projects_by_id.sync_detailed(
@@ -635,13 +628,13 @@ class TestCompleteE2EFlow:
             id=flow_context["project_id"],
             organization_slug=api_config["org_slug"],
         )
-        cleanup_results.append(("Project", response.status_code in [200, 204, 500]))
+        cleanup_results.append(("Project", response.status_code in [200, 204]))
 
         # Delete dataset
         response = delete_api_v1_datasets_by_slug.sync_detailed(
             client=low_level_client,
             slug=flow_context["dataset_slug"],
         )
-        cleanup_results.append(("Dataset", response.status_code in [200, 204, 500]))
+        cleanup_results.append(("Dataset", response.status_code in [200, 204]))
 
-        assert all(ok for _, ok in cleanup_results), "Cleanup failures detected"
+        assert all(ok for _, ok in cleanup_results), cleanup_results
