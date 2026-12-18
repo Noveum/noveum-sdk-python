@@ -144,6 +144,7 @@ jobs:
         env:
           INTEGRATION_TESTS: "true"
           NOVEUM_API_KEY: ${{ secrets.NOVEUM_API_KEY }}
+          NOVEUM_ORG_SLUG: ${{ vars.NOVEUM_ORG_SLUG }}
 
       - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@v6
